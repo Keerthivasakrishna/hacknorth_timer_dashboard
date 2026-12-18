@@ -1,0 +1,154 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: #020617;
+    color: #f8fafc;
+  }
+}
+
+.font-mono-tech {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+.font-editorial {
+  font-family: 'Instrument Serif', Georgia, serif;
+}
+
+@keyframes cursor-blink {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+.animate-cursor-blink {
+  animation: cursor-blink 1.05s steps(1, end) infinite;
+}
+
+@keyframes urgent-pulse {
+  0%, 100% {
+    box-shadow: 0 0 40px rgba(251, 113, 133, 0.25), inset 0 0 30px rgba(251, 113, 133, 0.12);
+  }
+  50% {
+    box-shadow: 0 0 70px rgba(251, 113, 133, 0.45), inset 0 0 45px rgba(251, 113, 133, 0.22);
+  }
+}
+
+.animate-urgent-pulse {
+  animation: urgent-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes fairy-twinkle {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+.animate-fairy {
+  animation: fairy-twinkle 2.8s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes sleighFlyLTR {
+  0% {
+    transform: translate3d(-240px, 14px, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(calc(100vw + 80px), -10px, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes sleighFlyRTL {
+  0% {
+    transform: translate3d(calc(100vw + 80px), 14px, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-240px, -10px, 0);
+    opacity: 0;
+  }
+}
+
+.animate-sleigh-ltr {
+  animation-name: sleighFlyLTR;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.animate-sleigh-rtl {
+  animation-name: sleighFlyRTL;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes sleighBob {
+  0%, 100% {
+    transform: translateY(0px) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(2.5deg);
+  }
+}
+
+.animate-sleigh-bob {
+  animation: sleighBob 2.6s ease-in-out infinite;
+}
+
+@keyframes treeBlink {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  40%, 60% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+}
+
+.animate-tree-blink {
+  animation: treeBlink 2.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes smokeRise {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.7);
+  }
+  30% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-28px) translateX(8px) scale(1.45);
+  }
+}
+
+.animate-smoke-rise {
+  animation: smokeRise 4.2s ease-out infinite;
+}
