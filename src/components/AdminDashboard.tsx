@@ -4,10 +4,12 @@ import {
   Award,
   Clock,
   ExternalLink,
+  GripVertical,
   Home,
   LayoutPanelLeft,
   Lock,
   Megaphone,
+  Mic,
   Mountain,
   Pause,
   Play,
@@ -31,7 +33,23 @@ import {
   JuryMember,
   SnowIntensity,
   SpotlightPlacement,
+  STORED_JURY_PHOTOS,
 } from '../types/stage';
+
+const ADMIN_PIN = '2026';
+const SESSION_AUTH_KEY = 'hacknorth_admin_unlocked';
+
+type EditorTab = 'announcement' | 'qr' | 'speech' | 'jury';
+
+const DURATION_PRESETS: { label: string; ms: number }[] = [
+  { label: '24:00:00', ms: 24 * 3600 * 1000 },
+  { label: '12:00:00', ms: 12 * 3600 * 1000 },
+  { label: '06:00:00', ms: 6 * 3600 * 1000 },
+  { label: '01:00:00', ms: 1 * 3600 * 1000 },
+  { label: '00:15:00', ms: 15 * 60 * 1000 },
+];
+
+const QUICK_STATUSES = ['ready', 'live', 'paused', 'judging', 'ended'];
 
 function compressPhotoToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -41,7 +59,7 @@ function compressPhotoToDataUrl(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('Invalid image file'));
       img.onload = () => {
-        const maxDim = 320;
+        const maxDim = 360;
         const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
         const w = Math.max(1, Math.round(img.width * scale));
         const h = Math.max(1, Math.round(img.height * scale));
@@ -62,19 +80,6 @@ function compressPhotoToDataUrl(file: File): Promise<string> {
   });
 }
 
-const ADMIN_PIN = '2026';
-const SESSION_AUTH_KEY = 'hacknorth_admin_unlocked';
-
-const DURATION_PRESETS: { label: string; ms: number }[] = [
-  { label: '24:00:00', ms: 24 * 3600 * 1000 },
-  { label: '12:00:00', ms: 12 * 3600 * 1000 },
-  { label: '06:00:00', ms: 6 * 3600 * 1000 },
-  { label: '01:00:00', ms: 1 * 3600 * 1000 },
-  { label: '00:15:00', ms: 15 * 60 * 1000 },
-];
-
-const QUICK_STATUSES = ['ready', 'live', 'paused', 'judging', 'ended'];
-
 export const AdminDashboard: React.FC = () => {
   const { state, updateState } = useStageState();
   const [unlocked, setUnlocked] = useState<boolean>(() => {
@@ -89,6 +94,13 @@ export const AdminDashboard: React.FC = () => {
     getRemainingMs(state.timer, Date.now())
   );
   const [customHMS, setCustomHMS] = useState('01:00:00');
+  const [dragTarget, setDragTarget] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<EditorTab>(() => {
+    if (state.layoutMode === 'speech_mode') return 'speech';
+    if (state.layoutMode === 'jury_showcase') return 'jury';
+    if (state.layoutMode === 'spotlight_qr' && !state.announcement?.active) return 'qr';
+    return 'announcement';
+  });
 
   const [announceTitle, setAnnounceTitle] = useState(
     state.announcement?.title ?? 'HACKING IS LIVE'
@@ -98,7 +110,7 @@ export const AdminDashboard: React.FC = () => {
       'Pick your track, build something extraordinary, and ship before the clock hits zero.'
   );
 
-  // Monitor SSE /api/stage-stream health
+  // Monitor SSE /api/stage-stream health when Express backend is present
   useEffect(() => {
     if (typeof EventSource === 'undefined') {
       setSseStatus('offline');
@@ -207,8 +219,7 @@ export const AdminDashboard: React.FC = () => {
       return;
     }
     const [h, m, s] = parts;
-    const ms = (h * 3600 + m * 60 + s) * 1000;
-    setExactDuration(ms);
+    setExactDuration((h * 3600 + m * 60 + s) * 1000);
   };
 
   const updateTextField = (field: keyof typeof state.text, value: string) => {
@@ -230,6 +241,7 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const showAnnouncementOnStage = () => {
+    setActiveTab('announcement');
     updateState((prev) => ({
       ...prev,
       layoutMode: 'spotlight_qr',
@@ -245,6 +257,7 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const showQrOnStage = () => {
+    setActiveTab('qr');
     updateState((prev) => ({
       ...prev,
       layoutMode: 'spotlight_qr',
@@ -256,10 +269,58 @@ export const AdminDashboard: React.FC = () => {
     }));
   };
 
+  const showSpeechOnStage = () => {
+    setActiveTab('speech');
+    updateState((prev) => ({
+      ...prev,
+      layoutMode: 'speech_mode',
+    }));
+  };
+
   const showJuryOnStage = () => {
+    setActiveTab('jury');
     updateState((prev) => ({
       ...prev,
       layoutMode: 'jury_showcase',
+    }));
+  };
+
+  const updateSpeechField = (
+    field: keyof typeof state.speechSpotlight,
+    value: string
+  ) => {
+    updateState((prev) => ({
+      ...prev,
+      speechSpotlight: {
+        ...prev.speechSpotlight,
+        [field]: value,
+      },
+    }));
+  };
+
+  const handleSpeechPhotoUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressPhotoToDataUrl(file);
+      updateSpeechField('photoUrl', dataUrl);
+    } catch {
+      // Ignore invalid image uploads
+    }
+  };
+
+  const loadJuryMemberIntoSpeech = (member: JuryMember) => {
+    updateState((prev) => ({
+      ...prev,
+      speechSpotlight: {
+        ...prev.speechSpotlight,
+        name: member.name,
+        role: member.role,
+        photoUrl: member.photoUrl,
+      },
     }));
   };
 
@@ -328,7 +389,131 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
+  const resetDefaultJury = () => {
+    updateState((prev) => ({
+      ...prev,
+      juryShowcase: {
+        ...prev.juryShowcase,
+        members: DEFAULT_STAGE_STATE.juryShowcase.members,
+      },
+    }));
+  };
+
+  const reorderJuryMembers = (sourceId: string, targetId: string) => {
+    if (sourceId === targetId) return;
+    updateState((prev) => {
+      const list = [...prev.juryShowcase.members];
+      const fromIdx = list.findIndex((m) => m.id === sourceId);
+      const toIdx = list.findIndex((m) => m.id === targetId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const [moved] = list.splice(fromIdx, 1);
+      list.splice(toIdx, 0, moved);
+      return {
+        ...prev,
+        juryShowcase: {
+          ...prev.juryShowcase,
+          members: list,
+        },
+      };
+    });
+  };
+
+  const handleDropOnMember = async (
+    targetId: string,
+    e: React.DragEvent
+  ) => {
+    e.preventDefault();
+    setDragTarget(null);
+
+    const file = e.dataTransfer.files?.[0];
+    if (file && file.type.startsWith('image/')) {
+      try {
+        const dataUrl = await compressPhotoToDataUrl(file);
+        updateJuryMember(targetId, { photoUrl: dataUrl });
+      } catch {
+        // Ignore invalid image drop
+      }
+      return;
+    }
+
+    const orderSourceId = e.dataTransfer.getData('application/x-jury-order');
+    if (orderSourceId) {
+      reorderJuryMembers(orderSourceId, targetId);
+      return;
+    }
+
+    const photoRaw = e.dataTransfer.getData('application/x-jury-photo');
+    if (photoRaw) {
+      try {
+        const payload = JSON.parse(photoRaw) as {
+          photoUrl?: string;
+          sourceId?: string;
+        };
+        if (payload.sourceId && payload.sourceId !== targetId) {
+          // Swap photos between two judges
+          updateState((prev) => {
+            const members = prev.juryShowcase.members;
+            const src = members.find((m) => m.id === payload.sourceId);
+            const tgt = members.find((m) => m.id === targetId);
+            if (!src || !tgt) return prev;
+            const srcPhoto = src.photoUrl;
+            const tgtPhoto = tgt.photoUrl;
+            return {
+              ...prev,
+              juryShowcase: {
+                ...prev.juryShowcase,
+                members: members.map((m) =>
+                  m.id === payload.sourceId
+                    ? { ...m, photoUrl: tgtPhoto }
+                    : m.id === targetId
+                      ? { ...m, photoUrl: srcPhoto }
+                      : m
+                ),
+              },
+            };
+          });
+        } else if (typeof payload.photoUrl === 'string') {
+          updateJuryMember(targetId, { photoUrl: payload.photoUrl });
+        }
+      } catch {
+        // Ignore malformed drag payload
+      }
+    }
+  };
+
+  const handleDropOnSpeechAvatar = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragTarget(null);
+
+    const file = e.dataTransfer.files?.[0];
+    if (file && file.type.startsWith('image/')) {
+      try {
+        const dataUrl = await compressPhotoToDataUrl(file);
+        updateSpeechField('photoUrl', dataUrl);
+      } catch {
+        // Ignore invalid image drop
+      }
+      return;
+    }
+
+    const photoRaw = e.dataTransfer.getData('application/x-jury-photo');
+    if (photoRaw) {
+      try {
+        const payload = JSON.parse(photoRaw) as { photoUrl?: string };
+        if (typeof payload.photoUrl === 'string') {
+          updateSpeechField('photoUrl', payload.photoUrl);
+        }
+      } catch {
+        // Ignore malformed drag payload
+      }
+    }
+  };
+
   const { hours, minutes, seconds } = formatHMS(remainingMs);
+  const isNonTimerMode =
+    state.layoutMode === 'spotlight_qr' ||
+    state.layoutMode === 'jury_showcase' ||
+    state.layoutMode === 'speech_mode';
 
   if (!unlocked) {
     return (
@@ -387,22 +572,22 @@ export const AdminDashboard: React.FC = () => {
   }
 
   return (
-    <div className="stage-root min-h-screen w-full bg-[#020816] text-slate-100 pb-14 font-sans">
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#020816]/90 backdrop-blur-md">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+    <div className="stage-root min-h-screen w-full bg-[#020816] text-slate-100 pb-10 font-sans">
+      {/* Compact Sticky Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#020816]/95 backdrop-blur-md">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <img
               src="/logos/hacknorth.png"
               alt="HackNorth"
-              className="h-7 w-auto object-contain"
+              className="h-6 w-auto object-contain"
             />
-            <span className="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 font-mono-tech text-xs text-emerald-300">
+            <span className="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 font-mono-tech text-[11px] text-emerald-300">
               STAGE ADMIN
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono-tech text-[11px] ${
                 sseStatus === 'connected'
@@ -413,23 +598,23 @@ export const AdminDashboard: React.FC = () => {
               }`}
             >
               <Radio className="h-3 w-3" />
-              SSE: {sseStatus}
+              {sseStatus === 'connected' ? 'Remote SSE' : 'Local Sync'}
             </span>
 
             <a
               href="/stage"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/30 bg-cyan-400/10 px-3.5 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-400/20 transition"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/30 bg-cyan-400/10 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-400/20 transition"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              Open /stage
+              Open Stage
             </a>
 
             <button
               type="button"
               onClick={handleLock}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition cursor-pointer"
             >
               <Lock className="h-3.5 w-3.5" />
               Lock
@@ -438,51 +623,46 @@ export const AdminDashboard: React.FC = () => {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 sm:px-6 pt-6 space-y-6">
-        {/* Live Spotlight / Jury Return Banner */}
-        {(state.layoutMode === 'spotlight_qr' ||
-          state.layoutMode === 'jury_showcase') && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/40 bg-cyan-500/10 px-5 py-3.5 shadow-lg">
-            <div className="flex items-center gap-3">
-              <span className="h-2.5 w-2.5 rounded-full bg-cyan-400 animate-pulse" />
-              <p className="text-sm font-semibold text-cyan-100">
-                {state.layoutMode === 'jury_showcase' ? (
-                  <>
-                    Jury Panel Mode is live on{' '}
-                    <span className="font-mono-tech">/stage</span> (Timer Hidden)
-                  </>
-                ) : (
-                  <>
-                    Spotlight Mode is live on{' '}
-                    <span className="font-mono-tech">/stage</span> (
-                    {state.announcement?.active ? 'Announcement' : 'QR Code'})
-                  </>
-                )}
+      <main className="mx-auto max-w-6xl px-4 sm:px-6 pt-5 space-y-5">
+        {/* Live Mode Return Banner */}
+        {isNonTimerMode && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/40 bg-cyan-500/10 px-4 py-2.5 shadow-lg">
+            <div className="flex items-center gap-2.5">
+              <span className="h-2 w-2 rounded-full bg-cyan-400 animate-pulse" />
+              <p className="text-xs sm:text-sm font-semibold text-cyan-100">
+                Active Mode:{' '}
+                {state.layoutMode === 'speech_mode'
+                  ? 'Speech Mode (1 Speaker, Timer Hidden)'
+                  : state.layoutMode === 'jury_showcase'
+                    ? 'Jury Panel (Timer Hidden)'
+                    : state.announcement?.active
+                      ? 'Spotlight Announcement'
+                      : 'Spotlight QR Code'}
               </p>
             </div>
             <button
               type="button"
               onClick={returnToTimerMode}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 px-4 py-2 text-xs font-bold text-slate-950 transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 px-3.5 py-1.5 text-xs font-bold text-slate-950 transition cursor-pointer"
             >
-              <ArrowLeft className="h-4 w-4" />
-              Return to Full Timer
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Return to Timer
             </button>
           </div>
         )}
 
-        {/* Live Stage Monitor & Timer Controls */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-950/80 p-6 space-y-5">
+        {/* Row 1: Compact Timer + 1-Click Stage Mode Switcher */}
+        <section className="rounded-2xl border border-slate-800 bg-slate-950/85 p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-300">
-                <Clock className="h-6 w-6" />
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-300">
+                <Clock className="h-5 w-5" />
               </div>
               <div>
-                <div className="font-mono-tech text-3xl sm:text-5xl font-extrabold tracking-wider text-white">
+                <div className="font-mono-tech text-3xl sm:text-4xl font-extrabold tracking-wider text-white">
                   {hours}:{minutes}:{seconds}
                 </div>
-                <div className="mt-1 flex items-center gap-2 font-mono-tech text-xs text-slate-400">
+                <div className="mt-0.5 flex items-center gap-2 font-mono-tech text-[11px] text-slate-400">
                   <span
                     className={`h-2 w-2 rounded-full ${
                       state.timer.isRunning
@@ -493,7 +673,7 @@ export const AdminDashboard: React.FC = () => {
                   <span>{state.timer.isRunning ? 'RUNNING' : 'PAUSED'}</span>
                   <span>•</span>
                   <span className="text-emerald-300">
-                    [+] status:{' '}
+                    status:{' '}
                     <span className="text-[#FB7185] font-semibold">
                       {state.text.statusTag || 'ready'}
                     </span>
@@ -502,23 +682,23 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {!state.timer.isRunning ? (
                 <button
                   type="button"
                   onClick={handleStartResume}
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-5 py-2.5 text-sm font-bold text-slate-950 transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-4 py-2 text-xs font-bold text-slate-950 transition cursor-pointer"
                 >
-                  <Play className="h-4 w-4" />
-                  Start / Resume
+                  <Play className="h-3.5 w-3.5" />
+                  Start
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={handlePause}
-                  className="inline-flex items-center gap-2 rounded-xl bg-amber-400 hover:bg-amber-300 px-5 py-2.5 text-sm font-bold text-slate-950 transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 px-4 py-2 text-xs font-bold text-slate-950 transition cursor-pointer"
                 >
-                  <Pause className="h-4 w-4" />
+                  <Pause className="h-3.5 w-3.5" />
                   Pause
                 </button>
               )}
@@ -526,10 +706,10 @@ export const AdminDashboard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setExactDuration(DEFAULT_DURATION_MS)}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-2 text-xs font-semibold text-white transition cursor-pointer"
               >
-                <RotateCcw className="h-4 w-4" />
-                Reset 24:00:00
+                <RotateCcw className="h-3.5 w-3.5" />
+                24h
               </button>
 
               {[-5, -1, 1, 5].map((delta) => (
@@ -537,7 +717,7 @@ export const AdminDashboard: React.FC = () => {
                   key={delta}
                   type="button"
                   onClick={() => nudgeMinutes(delta)}
-                  className="rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-2.5 font-mono-tech text-xs font-semibold text-slate-200 transition cursor-pointer"
+                  className="rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-2.5 py-2 font-mono-tech text-xs font-semibold text-slate-200 transition cursor-pointer"
                 >
                   {delta > 0 ? `+${delta}m` : `${delta}m`}
                 </button>
@@ -545,731 +725,941 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Quick Presets & Custom HH:MM:SS */}
-          <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-slate-400 mr-1">Presets:</span>
+          <div className="pt-3 border-t border-slate-800/90 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
               {DURATION_PRESETS.map((p) => (
                 <button
                   key={p.label}
                   type="button"
                   onClick={() => setExactDuration(p.ms)}
-                  className="rounded-lg border border-slate-700 bg-slate-900 hover:border-cyan-400/50 hover:text-cyan-200 px-2.5 py-1.5 font-mono-tech text-xs text-slate-300 transition cursor-pointer"
+                  className="rounded-lg border border-slate-700 bg-slate-900 hover:border-cyan-400/50 hover:text-cyan-200 px-2.5 py-1 font-mono-tech text-[11px] text-slate-300 transition cursor-pointer"
                 >
                   {p.label}
                 </button>
               ))}
             </div>
 
-            <form
-              onSubmit={handleApplyCustomHMS}
-              className="flex items-center gap-2"
-            >
-              <label
-                htmlFor="custom-hms"
-                className="text-xs text-slate-400"
-              >
-                Set HH:MM:SS:
-              </label>
+            <form onSubmit={handleApplyCustomHMS} className="flex items-center gap-1.5">
               <input
-                id="custom-hms"
                 type="text"
                 value={customHMS}
                 onChange={(e) => setCustomHMS(e.target.value)}
                 placeholder="01:00:00"
-                className="w-28 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono-tech text-xs text-white focus:border-cyan-400 focus:outline-none"
+                aria-label="Custom duration HH:MM:SS"
+                className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono-tech text-xs text-white focus:border-cyan-400 focus:outline-none"
               />
               <button
                 type="submit"
-                className="rounded-lg border border-cyan-400/35 bg-cyan-400/15 hover:bg-cyan-400/25 px-3 py-1.5 text-xs font-bold text-cyan-200 transition cursor-pointer"
+                className="rounded-lg border border-cyan-400/35 bg-cyan-400/15 hover:bg-cyan-400/25 px-3 py-1 text-xs font-bold text-cyan-200 transition cursor-pointer"
               >
-                Set
+                Set Time
               </button>
             </form>
           </div>
-        </section>
 
-        {/* Status Switcher + Supported Visual Toggles */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <section className="lg:col-span-6 rounded-2xl border border-slate-800 bg-slate-950/80 p-6 space-y-4">
-            <h2 className="flex items-center gap-2 text-base font-bold text-white">
-              <Sparkles className="h-5 w-5 text-emerald-300" />
-              Stage Status Switcher
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {QUICK_STATUSES.map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => updateTextField('statusTag', st)}
-                  className={`rounded-xl border px-3.5 py-2 font-mono-tech text-xs font-bold transition cursor-pointer ${
-                    state.text.statusTag === st
-                      ? 'border-emerald-400 bg-emerald-400/20 text-emerald-200'
-                      : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
+          {/* Stage Display Mode Switcher */}
+          <div className="pt-3 border-t border-slate-800/90">
+            <div className="text-[11px] font-mono-tech uppercase tracking-wider text-slate-400 mb-2">
+              Live Stage Display Mode
             </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                Custom Status Text
-              </label>
-              <input
-                type="text"
-                value={state.text.statusTag}
-                onChange={(e) => updateTextField('statusTag', e.target.value)}
-                placeholder="ready"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 font-mono-tech text-xs text-[#FB7185] focus:border-cyan-400 focus:outline-none"
-              />
-            </div>
-          </section>
-
-          <section className="lg:col-span-6 rounded-2xl border border-slate-800 bg-slate-950/80 p-6 space-y-4">
-            <h2 className="flex items-center gap-2 text-base font-bold text-white">
-              <Snowflake className="h-5 w-5 text-cyan-300" />
-              Stage Visuals & Mode
-            </h2>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               <button
                 type="button"
                 onClick={returnToTimerMode}
-                className={`rounded-xl border py-2.5 px-2 text-xs font-bold transition cursor-pointer ${
-                  state.layoutMode !== 'spotlight_qr' &&
-                  state.layoutMode !== 'jury_showcase'
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 px-2.5 text-xs font-bold transition cursor-pointer ${
+                  !isNonTimerMode
                     ? 'border-emerald-400 bg-emerald-400/15 text-emerald-100'
                     : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
                 }`}
               >
-                Timer Mode
+                <Clock className="h-3.5 w-3.5" />
+                Timer
               </button>
               <button
                 type="button"
                 onClick={showAnnouncementOnStage}
-                className={`rounded-xl border py-2.5 px-2 text-xs font-bold transition cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 px-2.5 text-xs font-bold transition cursor-pointer ${
                   state.layoutMode === 'spotlight_qr' && state.announcement?.active
                     ? 'border-rose-400 bg-rose-400/15 text-rose-100'
                     : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
                 }`}
               >
+                <Megaphone className="h-3.5 w-3.5" />
                 Announcement
               </button>
               <button
                 type="button"
                 onClick={showQrOnStage}
-                className={`rounded-xl border py-2.5 px-2 text-xs font-bold transition cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 px-2.5 text-xs font-bold transition cursor-pointer ${
                   state.layoutMode === 'spotlight_qr' && !state.announcement?.active
                     ? 'border-cyan-400 bg-cyan-400/15 text-cyan-100'
                     : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
                 }`}
               >
+                <QrCode className="h-3.5 w-3.5" />
                 QR Code
               </button>
               <button
                 type="button"
+                onClick={showSpeechOnStage}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 px-2.5 text-xs font-bold transition cursor-pointer ${
+                  state.layoutMode === 'speech_mode'
+                    ? 'border-amber-300 bg-amber-300/15 text-amber-100'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <Mic className="h-3.5 w-3.5" />
+                Speech (1 Jury)
+              </button>
+              <button
+                type="button"
                 onClick={showJuryOnStage}
-                className={`rounded-xl border py-2.5 px-2 text-xs font-bold transition cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 px-2.5 text-xs font-bold transition cursor-pointer ${
                   state.layoutMode === 'jury_showcase'
                     ? 'border-amber-300 bg-amber-300/15 text-amber-100'
                     : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
                 }`}
               >
-                Jury (No Timer)
+                <Award className="h-3.5 w-3.5" />
+                Jury Grid
               </button>
             </div>
+          </div>
+        </section>
 
-            <div>
-              <label className="flex items-center gap-1.5 text-xs text-slate-400 mb-1.5">
-                <LayoutPanelLeft className="h-3.5 w-3.5 text-cyan-300" />
-                Spotlight Layout (Where QR / Message & Timer Sit)
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  {
-                    value: 'content_left_timer_right' as SpotlightPlacement,
-                    label: 'QR/Msg Left • Timer Right',
-                  },
-                  {
-                    value: 'timer_left_content_right' as SpotlightPlacement,
-                    label: 'Timer Left • QR/Msg Right',
-                  },
-                  {
-                    value: 'top_docked_center' as SpotlightPlacement,
-                    label: 'Top Docked • Center',
-                  },
-                ].map((opt) => (
+        {/* Row 2: Tabbed Spotlight/Speaker Editor (Left) + Compact Settings (Right) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left: Clean Tabbed Content Panel */}
+          <section className="lg:col-span-7 rounded-2xl border border-slate-800 bg-slate-950/85 overflow-hidden">
+            {/* Compact Tab Bar */}
+            <div className="grid grid-cols-4 border-b border-slate-800 bg-slate-900/60">
+              {(
+                [
+                  { id: 'announcement', label: 'Announcement', icon: Megaphone },
+                  { id: 'qr', label: 'QR Code', icon: QrCode },
+                  { id: 'speech', label: 'Speech Mode', icon: Mic },
+                  { id: 'jury', label: 'Jury Grid', icon: Award },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
                   <button
-                    key={opt.value}
+                    key={tab.id}
                     type="button"
-                    onClick={() => setSpotlightPlacement(opt.value)}
-                    className={`rounded-xl border px-2 py-2 text-[11px] font-semibold transition cursor-pointer ${
-                      (state.spotlightPlacement ?? 'content_left_timer_right') ===
-                      opt.value
-                        ? 'border-cyan-400 bg-cyan-400/15 text-cyan-100'
-                        : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`flex items-center justify-center gap-1.5 py-3 px-2 text-xs font-bold border-b-2 transition cursor-pointer ${
+                      active
+                        ? 'border-cyan-400 bg-slate-950 text-white'
+                        : 'border-transparent text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    {opt.label}
+                    <Icon className="h-3.5 w-3.5" />
+                    <span className="truncate">{tab.label}</span>
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div className="p-5 space-y-4">
+              {/* TAB 1: ANNOUNCEMENT */}
+              {activeTab === 'announcement' && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      Announcement Title
+                    </label>
+                    <input
+                      type="text"
+                      value={announceTitle}
+                      onChange={(e) => setAnnounceTitle(e.target.value)}
+                      placeholder="Announcement Title"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      Message
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={announceMessage}
+                      onChange={(e) => setAnnounceMessage(e.target.value)}
+                      placeholder="Announcement Message"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={showAnnouncementOnStage}
+                      className="flex-1 rounded-xl bg-[#FB7185] hover:bg-rose-400 py-2.5 px-4 text-xs font-bold text-slate-950 transition cursor-pointer"
+                    >
+                      Show Announcement on Stage
+                    </button>
+                    <button
+                      type="button"
+                      onClick={returnToTimerMode}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-200 transition cursor-pointer"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      Timer
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 2: QR CODE */}
+              {activeTab === 'qr' && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      QR Title
+                    </label>
+                    <input
+                      type="text"
+                      value={state.qrOverlay.title}
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          qrOverlay: { ...prev.qrOverlay, title: e.target.value },
+                        }))
+                      }
+                      placeholder="Submit on Devfolio"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      Subtitle / Instructions
+                    </label>
+                    <input
+                      type="text"
+                      value={state.qrOverlay.description ?? ''}
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          qrOverlay: {
+                            ...prev.qrOverlay,
+                            description: e.target.value,
+                          },
+                        }))
+                      }
+                      placeholder="Scan with your phone camera"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">
+                      Target URL
+                    </label>
+                    <input
+                      type="url"
+                      value={state.qrOverlay.url}
+                      onChange={(e) =>
+                        updateState((prev) => ({
+                          ...prev,
+                          qrOverlay: { ...prev.qrOverlay, url: e.target.value },
+                        }))
+                      }
+                      placeholder="https://devfolio.co"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 font-mono-tech text-xs text-cyan-200 focus:border-cyan-400 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="flex items-center gap-1.5 text-xs text-slate-400 mb-1.5">
+                      <LayoutPanelLeft className="h-3.5 w-3.5 text-cyan-300" />
+                      Timer Position (Applies to Announcement & QR)
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        {
+                          value: 'content_left_timer_right' as SpotlightPlacement,
+                          label: 'Left Card • Right Timer',
+                        },
+                        {
+                          value: 'timer_left_content_right' as SpotlightPlacement,
+                          label: 'Left Timer • Right Card',
+                        },
+                        {
+                          value: 'top_docked_center' as SpotlightPlacement,
+                          label: 'Top Docked • Center',
+                        },
+                      ].map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setSpotlightPlacement(opt.value)}
+                          className={`rounded-xl border px-2 py-2 text-[11px] font-semibold transition cursor-pointer ${
+                            (state.spotlightPlacement ??
+                              'content_left_timer_right') === opt.value
+                              ? 'border-cyan-400 bg-cyan-400/15 text-cyan-100'
+                              : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={showQrOnStage}
+                      className="flex-1 rounded-xl bg-cyan-400 hover:bg-cyan-300 py-2.5 px-4 text-xs font-bold text-slate-950 transition cursor-pointer"
+                    >
+                      Show QR Card on Stage
+                    </button>
+                    <button
+                      type="button"
+                      onClick={returnToTimerMode}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-200 transition cursor-pointer"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      Timer
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 3: SPEECH MODE (SINGLE JURY / SPEAKER, NO TIMER) */}
+              {activeTab === 'speech' && (
+                <div className="space-y-3.5">
+                  <p className="text-xs text-slate-400">
+                    Keeps the HackNorth logo & headers, hides the timer, and spotlights one speaker/jury member.
+                  </p>
+
+                  {/* Optional Quick-Fill from Jury List */}
+                  {state.juryShowcase.members.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-slate-400 mr-1">
+                        Quick-fill:
+                      </span>
+                      {state.juryShowcase.members.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => loadJuryMemberIntoSpeech(m)}
+                          className="rounded-lg border border-slate-700 bg-slate-900 hover:border-amber-300/50 hover:text-amber-200 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition cursor-pointer"
+                        >
+                          {m.name || 'Unnamed'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-slate-400 mr-1">
+                      Stored Photos (click or drag):
+                    </span>
+                    {STORED_JURY_PHOTOS.map((pic) => (
+                      <button
+                        key={pic.url}
+                        type="button"
+                        draggable
+                        onDragStart={(e) =>
+                          e.dataTransfer.setData(
+                            'application/x-jury-photo',
+                            JSON.stringify({ photoUrl: pic.url })
+                          )
+                        }
+                        onClick={() => updateSpeechField('photoUrl', pic.url)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:border-cyan-400/50 px-2 py-0.5 text-[11px] text-slate-200 cursor-pointer"
+                      >
+                        <img
+                          src={pic.url}
+                          alt={pic.label}
+                          className="h-4 w-4 rounded object-cover object-top"
+                        />
+                        {pic.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-3.5 items-start">
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragTarget('speech-avatar');
+                      }}
+                      onDragLeave={() => setDragTarget(null)}
+                      onDrop={(e) => void handleDropOnSpeechAvatar(e)}
+                      className="shrink-0 flex flex-col items-center gap-2"
+                    >
+                      <div
+                        className={`h-20 w-20 rounded-2xl border bg-slate-900 overflow-hidden flex items-center justify-center transition ${
+                          dragTarget === 'speech-avatar'
+                            ? 'border-cyan-300 ring-2 ring-cyan-400/50'
+                            : 'border-cyan-400/35'
+                        }`}
+                        title="Drop photo file or drag a stored photo here"
+                      >
+                        {state.speechSpotlight.photoUrl ? (
+                          <img
+                            src={state.speechSpotlight.photoUrl}
+                            alt={state.speechSpotlight.name || 'Speaker'}
+                            className="h-full w-full object-contain"
+                          />
+                        ) : (
+                          <span className="font-mono-tech text-[10px] text-center px-1 text-slate-400">
+                            TEXT ONLY
+                          </span>
+                        )}
+                      </div>
+                      <label className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-200 cursor-pointer">
+                        <Upload className="h-3 w-3" />
+                        Upload
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => void handleSpeechPhotoUpload(e)}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex-1 min-w-0 space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input
+                          type="text"
+                          value={state.speechSpotlight.name}
+                          onChange={(e) => updateSpeechField('name', e.target.value)}
+                          placeholder="Speaker / Jury Name"
+                          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-semibold text-white focus:border-amber-300 focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={state.speechSpotlight.badge}
+                          onChange={(e) => updateSpeechField('badge', e.target.value)}
+                          placeholder="Tag (e.g. JURY ADDRESS)"
+                          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono-tech text-xs text-amber-200 focus:border-amber-300 focus:outline-none"
+                        />
+                      </div>
+
+                      <input
+                        type="text"
+                        value={state.speechSpotlight.role}
+                        onChange={(e) => updateSpeechField('role', e.target.value)}
+                        placeholder="Role & Organization (e.g. Principal AI Architect)"
+                        className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-cyan-200 focus:border-amber-300 focus:outline-none"
+                      />
+
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={
+                            state.speechSpotlight.photoUrl.startsWith('data:')
+                              ? '[Uploaded Image]'
+                              : state.speechSpotlight.photoUrl
+                          }
+                          onChange={(e) =>
+                            updateSpeechField('photoUrl', e.target.value)
+                          }
+                          readOnly={state.speechSpotlight.photoUrl.startsWith('data:')}
+                          placeholder="Or paste photo URL (https://...)"
+                          className="flex-1 min-w-0 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono-tech text-[11px] text-slate-300 focus:border-amber-300 focus:outline-none"
+                        />
+                        {state.speechSpotlight.photoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => updateSpeechField('photoUrl', '')}
+                            className="rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-2.5 py-1.5 text-[11px] text-slate-300 cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={showSpeechOnStage}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-300 hover:bg-amber-200 py-2.5 px-4 text-xs font-bold text-slate-950 transition cursor-pointer"
+                    >
+                      <Mic className="h-3.5 w-3.5" />
+                      Show Speech Mode on Stage
+                    </button>
+                    <button
+                      type="button"
+                      onClick={returnToTimerMode}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-200 transition cursor-pointer"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      Timer
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 4: JURY GRID */}
+              {activeTab === 'jury' && (
+                <div className="space-y-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={state.juryShowcase.heading}
+                      onChange={(e) => updateJuryField('heading', e.target.value)}
+                      placeholder="Panel Heading (e.g. Judging Panel)"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-amber-300 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={state.juryShowcase.message}
+                      onChange={(e) => updateJuryField('message', e.target.value)}
+                      placeholder="Optional stage message (blank = hidden)"
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-amber-300 focus:outline-none"
+                    />
+                  </div>
+
+                  {/* Stored Website Photos (Drag onto any judge to assign/swap) */}
+                  <div className="rounded-xl border border-slate-800 bg-slate-900/50 px-3 py-2 flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-mono-tech text-slate-400">
+                      Stored Photos (drag onto a judge or drop files):
+                    </span>
+                    {STORED_JURY_PHOTOS.map((pic) => (
+                      <div
+                        key={pic.url}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(
+                            'application/x-jury-photo',
+                            JSON.stringify({ photoUrl: pic.url })
+                          );
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 cursor-grab active:cursor-grabbing hover:border-cyan-400/50 transition"
+                        title={`Drag ${pic.label} photo onto any judge card`}
+                      >
+                        <img
+                          src={pic.url}
+                          alt={pic.label}
+                          className="h-5 w-5 rounded object-cover object-top"
+                        />
+                        <span className="text-[11px] text-slate-200">{pic.label}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-mono-tech uppercase tracking-wider text-slate-400">
+                      Members ({state.juryShowcase.members.length}) • Drag cards or avatars to reorder / swap
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={resetDefaultJury}
+                        className="rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition cursor-pointer"
+                      >
+                        Reset 5 Jury
+                      </button>
+                      <button
+                        type="button"
+                        onClick={addJuryMember}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-400/12 hover:bg-emerald-400/20 px-3 py-1 text-xs font-bold text-emerald-200 transition cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add Member
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto pr-1 space-y-2.5">
+                    {state.juryShowcase.members.map((member, index) => (
+                      <div
+                        key={member.id}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(
+                            'application/x-jury-order',
+                            member.id
+                          );
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDragTarget(member.id);
+                        }}
+                        onDragLeave={() => setDragTarget(null)}
+                        onDrop={(e) => void handleDropOnMember(member.id, e)}
+                        className={`rounded-xl border bg-slate-900/60 p-3 flex gap-2.5 items-center transition ${
+                          dragTarget === member.id
+                            ? 'border-cyan-300 ring-2 ring-cyan-400/40'
+                            : 'border-slate-800'
+                        }`}
+                      >
+                        <span
+                          className="text-slate-500 hover:text-slate-300 cursor-grab active:cursor-grabbing shrink-0"
+                          title="Drag to reorder"
+                        >
+                          <GripVertical className="h-4 w-4" />
+                        </span>
+
+                        <label
+                          draggable={Boolean(member.photoUrl)}
+                          onDragStart={(e) => {
+                            e.stopPropagation();
+                            if (member.photoUrl) {
+                              e.dataTransfer.setData(
+                                'application/x-jury-photo',
+                                JSON.stringify({
+                                  photoUrl: member.photoUrl,
+                                  sourceId: member.id,
+                                })
+                              );
+                            }
+                          }}
+                          title="Click to upload, drop image file, or drag onto another judge to swap photos"
+                          className="shrink-0 h-14 w-14 rounded-xl border border-cyan-400/35 bg-slate-950 overflow-hidden flex items-center justify-center cursor-pointer hover:border-cyan-300"
+                        >
+                          {member.photoUrl ? (
+                            <img
+                              src={member.photoUrl}
+                              alt={member.name || `Judge ${index + 1}`}
+                              className="h-full w-full object-contain"
+                            />
+                          ) : (
+                            <Upload className="h-4 w-4 text-slate-400" />
+                          )}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => void handleJuryPhotoUpload(member.id, e)}
+                          />
+                        </label>
+
+                        <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            value={member.name}
+                            onChange={(e) =>
+                              updateJuryMember(member.id, { name: e.target.value })
+                            }
+                            placeholder="Jury Name"
+                            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-semibold text-white focus:border-cyan-400 focus:outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={member.role}
+                            onChange={(e) =>
+                              updateJuryMember(member.id, { role: e.target.value })
+                            }
+                            placeholder="Role (optional)"
+                            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 focus:border-cyan-400 focus:outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={
+                              member.photoUrl.startsWith('data:')
+                                ? '[Uploaded Image]'
+                                : member.photoUrl
+                            }
+                            onChange={(e) =>
+                              updateJuryMember(member.id, { photoUrl: e.target.value })
+                            }
+                            readOnly={member.photoUrl.startsWith('data:')}
+                            placeholder="Photo URL or click avatar to upload"
+                            className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono-tech text-[11px] text-cyan-200 focus:border-cyan-400 focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                          <button
+                            type="button"
+                            onClick={() => removeJuryMember(member.id)}
+                            title="Remove jury member"
+                            aria-label="Remove jury member"
+                            className="rounded-lg border border-slate-700 bg-slate-950 hover:border-rose-400/50 hover:text-rose-300 p-1.5 text-slate-400 transition cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                          {member.photoUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateJuryMember(member.id, { photoUrl: '' })
+                              }
+                              className="rounded-lg border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={showJuryOnStage}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-300 hover:bg-amber-200 py-2.5 px-4 text-xs font-bold text-slate-950 transition cursor-pointer"
+                    >
+                      <Award className="h-3.5 w-3.5" />
+                      Show Jury Grid on Stage
+                    </button>
+                    <button
+                      type="button"
+                      onClick={returnToTimerMode}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-200 transition cursor-pointer"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      Timer
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Right: Compact Status, Scenery & Text Controls */}
+          <div className="lg:col-span-5 space-y-5">
+            {/* Status + Weather + Props */}
+            <section className="rounded-2xl border border-slate-800 bg-slate-950/85 p-5 space-y-4">
               <div>
-                <label className="block text-xs text-slate-400 mb-1">
-                  Snowfall Intensity
-                </label>
-                <select
-                  value={state.snowIntensity}
-                  onChange={(e) =>
-                    updateState((prev) => ({
-                      ...prev,
-                      snowIntensity: e.target.value as SnowIntensity,
-                    }))
-                  }
-                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono-tech text-xs text-white focus:border-cyan-400 focus:outline-none"
-                >
-                  <option value="off">Off</option>
-                  <option value="gentle">Gentle</option>
-                  <option value="medium">Medium</option>
-                  <option value="blizzard">Blizzard</option>
-                </select>
+                <h2 className="flex items-center gap-2 text-sm font-bold text-white mb-2.5">
+                  <Sparkles className="h-4 w-4 text-emerald-300" />
+                  Status & Atmosphere
+                </h2>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {QUICK_STATUSES.map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => updateTextField('statusTag', st)}
+                      className={`rounded-lg border px-2.5 py-1 font-mono-tech text-[11px] font-bold transition cursor-pointer ${
+                        state.text.statusTag === st
+                          ? 'border-emerald-400 bg-emerald-400/20 text-emerald-200'
+                          : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={state.text.statusTag}
+                  onChange={(e) => updateTextField('statusTag', e.target.value)}
+                  placeholder="Custom status..."
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono-tech text-xs text-[#FB7185] focus:border-cyan-400 focus:outline-none"
+                />
               </div>
 
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">
-                  Top Fairy String Lights
-                </label>
+              <div className="grid grid-cols-2 gap-2.5 pt-1 border-t border-slate-800/80">
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    Snowfall
+                  </label>
+                  <select
+                    value={state.snowIntensity}
+                    onChange={(e) =>
+                      updateState((prev) => ({
+                        ...prev,
+                        snowIntensity: e.target.value as SnowIntensity,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono-tech text-xs text-white focus:border-cyan-400 focus:outline-none"
+                  >
+                    <option value="off">Off</option>
+                    <option value="gentle">Gentle</option>
+                    <option value="medium">Medium</option>
+                    <option value="blizzard">Blizzard</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    Top Fairy Lights
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateState((prev) => ({
+                        ...prev,
+                        fairyLightsEnabled: !prev.fairyLightsEnabled,
+                      }))
+                    }
+                    className={`w-full rounded-xl border py-1.5 font-mono-tech text-xs font-bold transition cursor-pointer ${
+                      state.fairyLightsEnabled
+                        ? 'border-amber-300/50 bg-amber-300/15 text-amber-200'
+                        : 'border-slate-700 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    {state.fairyLightsEnabled ? 'Lights: ON' : 'Lights: OFF'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-1 border-t border-slate-800/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                    <Snowflake className="h-3.5 w-3.5 text-cyan-300" />
+                    Stage Props
+                  </span>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateState((prev) => ({
+                          ...prev,
+                          showFestiveProps: true,
+                          showMountains: true,
+                          showPineTrees: true,
+                          showHomesAndGifts: true,
+                        }))
+                      }
+                      className="rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-200 cursor-pointer"
+                    >
+                      All On
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateState((prev) => ({
+                          ...prev,
+                          showFestiveProps: false,
+                          showMountains: false,
+                          showPineTrees: false,
+                          showHomesAndGifts: false,
+                        }))
+                      }
+                      className="rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-slate-300 cursor-pointer"
+                    >
+                      All Off
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    {
+                      key: 'showFestiveProps' as const,
+                      label: 'Santa Sleigh',
+                      icon: Sparkles,
+                      active: state.showFestiveProps,
+                    },
+                    {
+                      key: 'showMountains' as const,
+                      label: 'Mountains',
+                      icon: Mountain,
+                      active: state.showMountains,
+                    },
+                    {
+                      key: 'showPineTrees' as const,
+                      label: 'Pine Trees',
+                      icon: Trees,
+                      active: state.showPineTrees,
+                    },
+                    {
+                      key: 'showHomesAndGifts' as const,
+                      label: 'Homes & Gifts',
+                      icon: Home,
+                      active: state.showHomesAndGifts,
+                    },
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() =>
+                          updateState((prev) => ({
+                            ...prev,
+                            [item.key]: !prev[item.key],
+                          }))
+                        }
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2 font-mono-tech text-[11px] font-bold transition cursor-pointer ${
+                          item.active
+                            ? 'border-cyan-400/45 bg-cyan-400/12 text-cyan-100'
+                            : 'border-slate-700 bg-slate-900 text-slate-400'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Icon className="h-3.5 w-3.5" />
+                          {item.label}
+                        </span>
+                        <span>{item.active ? 'ON' : 'OFF'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+
+            {/* Compact Stage Text */}
+            <section className="rounded-2xl border border-slate-800 bg-slate-950/85 p-5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Type className="h-4 w-4 text-emerald-300" />
+                  Stage Labels
+                </h2>
                 <button
                   type="button"
                   onClick={() =>
                     updateState((prev) => ({
                       ...prev,
-                      fairyLightsEnabled: !prev.fairyLightsEnabled,
+                      text: { ...DEFAULT_STAGE_STATE.text },
                     }))
                   }
-                  className={`w-full rounded-xl border py-2 font-mono-tech text-xs font-bold transition cursor-pointer ${
-                    state.fairyLightsEnabled
-                      ? 'border-amber-300/50 bg-amber-300/15 text-amber-200'
-                      : 'border-slate-700 bg-slate-900 text-slate-400'
-                  }`}
+                  className="text-[11px] font-mono-tech text-slate-400 hover:text-white underline cursor-pointer"
                 >
-                  {state.fairyLightsEnabled ? 'Lights: ON' : 'Lights: OFF'}
+                  Reset
                 </button>
               </div>
-            </div>
-          </section>
-        </div>
 
-        {/* Toggleable Polar Scene Props */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-950/80 p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-bold text-white">
-                <Trees className="h-5 w-5 text-emerald-300" />
-                Stage Scenery & Festive Props
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Turn individual stage elements on or off live on /stage.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  updateState((prev) => ({
-                    ...prev,
-                    showFestiveProps: true,
-                    showMountains: true,
-                    showPineTrees: true,
-                    showHomesAndGifts: true,
-                  }))
-                }
-                className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-400/20 transition cursor-pointer"
-              >
-                All On
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  updateState((prev) => ({
-                    ...prev,
-                    showFestiveProps: false,
-                    showMountains: false,
-                    showPineTrees: false,
-                    showHomesAndGifts: false,
-                  }))
-                }
-                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 transition cursor-pointer"
-              >
-                All Off
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <button
-              type="button"
-              onClick={() =>
-                updateState((prev) => ({
-                  ...prev,
-                  showFestiveProps: !prev.showFestiveProps,
-                }))
-              }
-              className={`flex items-center justify-between rounded-xl border px-4 py-3 font-mono-tech text-xs font-bold transition cursor-pointer ${
-                state.showFestiveProps
-                  ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-400'
-              }`}
-            >
-              <span className="inline-flex items-center gap-2">
-                <Sparkles className="h-4 w-4" />
-                Santa Sleigh
-              </span>
-              <span>{state.showFestiveProps ? 'ON' : 'OFF'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                updateState((prev) => ({
-                  ...prev,
-                  showMountains: !prev.showMountains,
-                }))
-              }
-              className={`flex items-center justify-between rounded-xl border px-4 py-3 font-mono-tech text-xs font-bold transition cursor-pointer ${
-                state.showMountains
-                  ? 'border-cyan-400/50 bg-cyan-400/15 text-cyan-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-400'
-              }`}
-            >
-              <span className="inline-flex items-center gap-2">
-                <Mountain className="h-4 w-4" />
-                Mountains
-              </span>
-              <span>{state.showMountains ? 'ON' : 'OFF'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                updateState((prev) => ({
-                  ...prev,
-                  showPineTrees: !prev.showPineTrees,
-                }))
-              }
-              className={`flex items-center justify-between rounded-xl border px-4 py-3 font-mono-tech text-xs font-bold transition cursor-pointer ${
-                state.showPineTrees
-                  ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-400'
-              }`}
-            >
-              <span className="inline-flex items-center gap-2">
-                <Trees className="h-4 w-4" />
-                Blinking Trees
-              </span>
-              <span>{state.showPineTrees ? 'ON' : 'OFF'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                updateState((prev) => ({
-                  ...prev,
-                  showHomesAndGifts: !prev.showHomesAndGifts,
-                }))
-              }
-              className={`flex items-center justify-between rounded-xl border px-4 py-3 font-mono-tech text-xs font-bold transition cursor-pointer ${
-                state.showHomesAndGifts
-                  ? 'border-amber-300/50 bg-amber-300/15 text-amber-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-400'
-              }`}
-            >
-              <span className="inline-flex items-center gap-2">
-                <Home className="h-4 w-4" />
-                Homes & Gifts
-              </span>
-              <span>{state.showHomesAndGifts ? 'ON' : 'OFF'}</span>
-            </button>
-          </div>
-        </section>
-
-        {/* Announcement / QR Spotlight + Live Stage Text */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <section className="lg:col-span-6 space-y-6">
-            <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-6 space-y-3">
-              <h2 className="flex items-center gap-2 text-base font-bold text-white">
-                <Megaphone className="h-5 w-5 text-[#FB7185]" />
-                Spotlight Announcement
-              </h2>
-              <input
-                type="text"
-                value={announceTitle}
-                onChange={(e) => setAnnounceTitle(e.target.value)}
-                placeholder="Announcement Title"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
-              />
-              <textarea
-                rows={2}
-                value={announceMessage}
-                onChange={(e) => setAnnounceMessage(e.target.value)}
-                placeholder="Announcement Message"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
-              />
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={showAnnouncementOnStage}
-                  className="flex-1 rounded-xl bg-[#FB7185] hover:bg-rose-400 py-2.5 px-4 text-xs font-bold text-slate-950 transition cursor-pointer"
-                >
-                  Show Announcement on /stage
-                </button>
-                <button
-                  type="button"
-                  onClick={returnToTimerMode}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-200 transition cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  Back to Timer
-                </button>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-6 space-y-3">
-              <h2 className="flex items-center gap-2 text-base font-bold text-white">
-                <QrCode className="h-5 w-5 text-cyan-300" />
-                Spotlight QR Code
-              </h2>
-              <input
-                type="text"
-                value={state.qrOverlay.title}
-                onChange={(e) =>
-                  updateState((prev) => ({
-                    ...prev,
-                    qrOverlay: { ...prev.qrOverlay, title: e.target.value },
-                  }))
-                }
-                placeholder="QR Title (e.g. Submit on Devfolio)"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
-              />
-              <input
-                type="text"
-                value={state.qrOverlay.description ?? ''}
-                onChange={(e) =>
-                  updateState((prev) => ({
-                    ...prev,
-                    qrOverlay: { ...prev.qrOverlay, description: e.target.value },
-                  }))
-                }
-                placeholder="Subtitle / Instructions (e.g. Scan with phone camera)"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
-              />
-              <input
-                type="url"
-                value={state.qrOverlay.url}
-                onChange={(e) =>
-                  updateState((prev) => ({
-                    ...prev,
-                    qrOverlay: { ...prev.qrOverlay, url: e.target.value },
-                  }))
-                }
-                placeholder="https://devfolio.co"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 font-mono-tech text-xs text-cyan-200 focus:border-cyan-400 focus:outline-none"
-              />
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={showQrOnStage}
-                  className="flex-1 rounded-xl bg-cyan-400 hover:bg-cyan-300 py-2.5 px-4 text-xs font-bold text-slate-950 transition cursor-pointer"
-                >
-                  Show QR Card on /stage
-                </button>
-                <button
-                  type="button"
-                  onClick={returnToTimerMode}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-200 transition cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  Back to Timer
-                </button>
-              </div>
-            </div>
-          </section>
-
-          <section className="lg:col-span-6 rounded-2xl border border-slate-800 bg-slate-950/80 p-6 space-y-3.5">
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-base font-bold text-white">
-                <Type className="h-5 w-5 text-emerald-300" />
-                Live Stage Text
-              </h2>
-              <button
-                type="button"
-                onClick={() =>
-                  updateState((prev) => ({
-                    ...prev,
-                    text: { ...DEFAULT_STAGE_STATE.text },
-                  }))
-                }
-                className="text-xs font-mono-tech text-slate-400 hover:text-white underline cursor-pointer"
-              >
-                Reset Defaults
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                Edition Subtitle
-              </label>
               <input
                 type="text"
                 value={state.text.subtitle}
                 onChange={(e) => updateTextField('subtitle', e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                placeholder="Edition Subtitle"
+                aria-label="Edition Subtitle"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
               />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                Date / Tagline
-              </label>
               <input
                 type="text"
                 value={state.text.tagline}
                 onChange={(e) => updateTextField('tagline', e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                placeholder="Date / Tagline"
+                aria-label="Date / Tagline"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
               />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                Auditorium / Venue
-              </label>
               <input
                 type="text"
                 value={state.text.venue}
                 onChange={(e) => updateTextField('venue', e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                placeholder="Venue"
+                aria-label="Auditorium / Venue"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
               />
-            </div>
 
-            <div className="grid grid-cols-3 gap-2.5 pt-1">
-              <div>
-                <label className="block text-[11px] font-mono-tech uppercase text-slate-400 mb-1">
-                  Hours Label
-                </label>
+              <div className="grid grid-cols-3 gap-2">
                 <input
                   type="text"
                   value={state.text.hoursLabel}
                   onChange={(e) => updateTextField('hoursLabel', e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono-tech text-xs text-white focus:border-cyan-400 focus:outline-none"
+                  aria-label="Hours Label"
+                  className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono-tech text-[11px] text-white text-center focus:border-cyan-400 focus:outline-none"
                 />
-              </div>
-              <div>
-                <label className="block text-[11px] font-mono-tech uppercase text-slate-400 mb-1">
-                  Minutes Label
-                </label>
                 <input
                   type="text"
                   value={state.text.minutesLabel}
-                  onChange={(e) =>
-                    updateTextField('minutesLabel', e.target.value)
-                  }
-                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono-tech text-xs text-white focus:border-cyan-400 focus:outline-none"
+                  onChange={(e) => updateTextField('minutesLabel', e.target.value)}
+                  aria-label="Minutes Label"
+                  className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono-tech text-[11px] text-white text-center focus:border-cyan-400 focus:outline-none"
                 />
-              </div>
-              <div>
-                <label className="block text-[11px] font-mono-tech uppercase text-slate-400 mb-1">
-                  Seconds Label
-                </label>
                 <input
                   type="text"
                   value={state.text.secondsLabel}
-                  onChange={(e) =>
-                    updateTextField('secondsLabel', e.target.value)
-                  }
-                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono-tech text-xs text-white focus:border-cyan-400 focus:outline-none"
+                  onChange={(e) => updateTextField('secondsLabel', e.target.value)}
+                  aria-label="Seconds Label"
+                  className="rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono-tech text-[11px] text-white text-center focus:border-cyan-400 focus:outline-none"
                 />
               </div>
-            </div>
-          </section>
+            </section>
+          </div>
         </div>
-
-        {/* Jury Panel Showcase (Timer Completely Removed) */}
-        <section className="rounded-2xl border border-slate-800 bg-slate-950/80 p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-bold text-white">
-                <Award className="h-5 w-5 text-amber-300" />
-                Jury Panel Showcase (No Timer)
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Completely hides the countdown timer on /stage and displays jury photos, names, and an optional message.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={showJuryOnStage}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-300 hover:bg-amber-200 px-4 py-2 text-xs font-bold text-slate-950 transition cursor-pointer"
-              >
-                <Award className="h-4 w-4" />
-                Show Jury Panel on /stage
-              </button>
-              <button
-                type="button"
-                onClick={returnToTimerMode}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 transition cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Back to Timer
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                Panel Heading
-              </label>
-              <input
-                type="text"
-                value={state.juryShowcase.heading}
-                onChange={(e) => updateJuryField('heading', e.target.value)}
-                placeholder="Judging Panel"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-amber-300 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                Optional Stage Message (leave blank to hide)
-              </label>
-              <input
-                type="text"
-                value={state.juryShowcase.message}
-                onChange={(e) => updateJuryField('message', e.target.value)}
-                placeholder="e.g. Final Evaluation Round • Please prepare your 3-minute pitch"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-amber-300 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-mono-tech uppercase tracking-wider text-slate-400">
-                Jury Members ({state.juryShowcase.members.length})
-              </span>
-              <button
-                type="button"
-                onClick={addJuryMember}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-400/12 hover:bg-emerald-400/20 px-3.5 py-1.5 text-xs font-bold text-emerald-200 transition cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Jury Member
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {state.juryShowcase.members.map((member, index) => (
-                <div
-                  key={member.id}
-                  className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 flex gap-3.5 items-start"
-                >
-                  <div className="shrink-0 flex flex-col items-center gap-2">
-                    <div className="h-16 w-16 rounded-xl border border-cyan-400/30 bg-slate-950 overflow-hidden flex items-center justify-center">
-                      {member.photoUrl ? (
-                        <img
-                          src={member.photoUrl}
-                          alt={member.name || `Judge ${index + 1}`}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <span className="font-mono-tech text-xs text-slate-500">
-                          NO IMG
-                        </span>
-                      )}
-                    </div>
-                    <label className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-200 cursor-pointer">
-                      <Upload className="h-3 w-3" />
-                      Upload
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => void handleJuryPhotoUpload(member.id, e)}
-                      />
-                    </label>
-                  </div>
-
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={member.name}
-                        onChange={(e) =>
-                          updateJuryMember(member.id, { name: e.target.value })
-                        }
-                        placeholder="Jury Name"
-                        className="flex-1 min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm font-semibold text-white focus:border-cyan-400 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeJuryMember(member.id)}
-                        title="Remove jury member"
-                        aria-label="Remove jury member"
-                        className="rounded-lg border border-slate-700 bg-slate-950 hover:border-rose-400/50 hover:text-rose-300 p-1.5 text-slate-400 transition cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-
-                    <input
-                      type="text"
-                      value={member.role}
-                      onChange={(e) =>
-                        updateJuryMember(member.id, { role: e.target.value })
-                      }
-                      placeholder="Role / Designation (optional)"
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-200 focus:border-cyan-400 focus:outline-none"
-                    />
-
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={
-                          member.photoUrl.startsWith('data:')
-                            ? '[Uploaded Image]'
-                            : member.photoUrl
-                        }
-                        onChange={(e) =>
-                          updateJuryMember(member.id, { photoUrl: e.target.value })
-                        }
-                        readOnly={member.photoUrl.startsWith('data:')}
-                        placeholder="Or paste photo URL (https://...)"
-                        className="flex-1 min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1 font-mono-tech text-[11px] text-cyan-200 focus:border-cyan-400 focus:outline-none"
-                      />
-                      {member.photoUrl && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateJuryMember(member.id, { photoUrl: '' })
-                          }
-                          className="rounded-lg border border-slate-700 bg-slate-950 hover:bg-slate-800 px-2 py-1 text-[11px] text-slate-300 cursor-pointer"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
       </main>
     </div>
   );

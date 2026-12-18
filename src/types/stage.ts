@@ -18,7 +18,8 @@ export type LayoutMode =
   | 'hero_countdown'
   | 'split_schedule'
   | 'spotlight_qr'
-  | 'jury_showcase';
+  | 'jury_showcase'
+  | 'speech_mode';
 
 export type SpotlightPlacement =
   | 'content_left_timer_right'
@@ -87,6 +88,14 @@ export interface JuryShowcase {
   members: JuryMember[];
 }
 
+export interface SpeechSpotlight {
+  badge: string;
+  name: string;
+  role: string;
+  details: string;
+  photoUrl: string;
+}
+
 export interface StageState {
   timer: TimerState;
   text: StageText;
@@ -117,6 +126,8 @@ export interface StageState {
   qrOverlay: QrOverlay;
   /** Jury Panel showcase (hides timer completely) */
   juryShowcase: JuryShowcase;
+  /** Single-speaker / Jury speech spotlight (keeps HackNorth logo, hides timer) */
+  speechSpotlight: SpeechSpotlight;
   /** Show/hide top partner logo bar */
   showHeaderLogos: boolean;
   /** Show 24h elapsed progress bar beneath clock */
@@ -207,6 +218,12 @@ export const DEFAULT_SCHEDULE: ScheduleItem[] = [
   { id: '5', time: '09:00 AM', title: 'Final Submission & Pitching', active: false },
 ];
 
+export const STORED_JURY_PHOTOS: { label: string; url: string }[] = [
+  { label: 'Gowtham', url: '/jury/gowtham.jpeg' },
+  { label: 'Vishal', url: '/jury/vishal.jpeg' },
+  { label: 'Naveen', url: '/jury/naveen.jpeg' },
+];
+
 export const DEFAULT_DURATION_MS = 24 * 60 * 60 * 1000; // 24:00:00
 
 export const DEFAULT_STAGE_STATE: StageState = {
@@ -248,24 +265,44 @@ export const DEFAULT_STAGE_STATE: StageState = {
     message: 'Welcome to the HackNorth: Polar Edition Final Evaluation.',
     members: [
       {
-        id: 'jury-1',
-        name: 'Jury Member 1',
-        role: 'AI & Systems Architect',
+        id: 'jury-gowtham',
+        name: 'Gowtham',
+        role: 'Business Analyst, Wipro Technologies',
+        photoUrl: '/jury/gowtham.jpeg',
+      },
+      {
+        id: 'jury-vishal',
+        name: 'Vishal',
+        role: 'Python Developer, Cognizant Technologies',
+        photoUrl: '/jury/vishal.jpeg',
+      },
+      {
+        id: 'jury-venkataramana',
+        name: 'Venkataramana',
+        role: 'Engineer, R&AE, Renault Nissan Technology',
         photoUrl: '',
       },
       {
-        id: 'jury-2',
-        name: 'Jury Member 2',
-        role: 'Product & Engineering Lead',
+        id: 'jury-dhanasekaran',
+        name: 'Dhanasekaran Srinivasan',
+        role: 'DFIR Analyst, Innefu Labs, LEA',
         photoUrl: '',
       },
       {
-        id: 'jury-3',
-        name: 'Jury Member 3',
-        role: 'Research & Innovation Lead',
-        photoUrl: '',
+        id: 'jury-naveen',
+        name: 'Naveen Nithya Kalyan',
+        role: 'Deep Tech Builder, Qbulgaria',
+        photoUrl: '/jury/naveen.jpeg',
       },
     ],
+  },
+  speechSpotlight: {
+    badge: 'JURY ADDRESS',
+    name: 'Gowtham',
+    role: 'Business Analyst, Wipro Technologies',
+    details:
+      'Evaluating problem clarity, product viability, and real-world impact across HackNorth Polar Edition tracks.',
+    photoUrl: '/jury/gowtham.jpeg',
   },
   showHeaderLogos: true,
   showProgressBar: false,

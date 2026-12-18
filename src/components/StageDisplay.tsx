@@ -4,24 +4,18 @@ import {
   Calendar,
   MapPin,
   Megaphone,
+  Mic,
   QrCode,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useStageState } from '../hooks/useStageState';
 import { formatHMS, getRemainingMs } from '../lib/stageSync';
-import { JuryMember } from '../types/stage';
+import { JuryMember, SpeechSpotlight } from '../types/stage';
 import { FairyLights } from './FairyLights';
 import { PolarBackdropCanvas } from './PolarBackdropCanvas';
 import { PolarSceneProps } from './PolarSceneProps';
 import { SantaSleighFlyby } from './SantaSleighFlyby';
 import { SnowCappedDigit } from './SnowCappedDigit';
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'HN';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
 
 const JuryCard: React.FC<{ member: JuryMember; compact: boolean }> = ({
   member,
@@ -36,58 +30,151 @@ const JuryCard: React.FC<{ member: JuryMember; compact: boolean }> = ({
   const showImg = Boolean(member.photoUrl.trim()) && !imgError;
 
   return (
-    <article
-      className={`flex flex-col items-center text-center rounded-3xl border border-white/15 bg-[#041224]/78 backdrop-blur-xl shadow-[0_16px_45px_rgba(2,6,23,0.55)] ${
-        compact ? 'px-4 py-[clamp(10px,1.5dvh,18px)]' : 'px-6 py-[clamp(16px,2.4dvh,28px)]'
-      }`}
-    >
-      <div
-        className={`overflow-hidden rounded-2xl border-2 border-cyan-300/40 bg-gradient-to-br from-cyan-500/20 via-slate-900 to-emerald-500/20 shadow-[0_0_28px_rgba(34,211,238,0.22)] flex items-center justify-center shrink-0 ${
-          compact
-            ? 'h-[clamp(74px,12.5dvh,130px)] w-[clamp(74px,12.5dvh,130px)]'
-            : 'h-[clamp(96px,17dvh,176px)] w-[clamp(96px,17dvh,176px)]'
-        }`}
-      >
-        {showImg ? (
+    <article className="w-full flex flex-col items-center text-center">
+      {showImg ? (
+        <>
           <img
             src={member.photoUrl}
             alt={member.name || 'Jury Member'}
             onError={() => setImgError(true)}
-            className="h-full w-full object-cover"
+            className={`block w-auto h-auto max-w-full rounded-2xl border border-cyan-300/35 shadow-[0_14px_38px_rgba(0,0,0,0.68)] object-contain ${
+              compact
+                ? 'max-h-[clamp(130px,24dvh,230px)]'
+                : 'max-h-[clamp(175px,35dvh,355px)]'
+            }`}
           />
-        ) : (
-          <span
-            className={`font-sans font-extrabold tracking-wider text-cyan-100/90 ${
-              compact ? 'text-2xl' : 'text-3xl sm:text-4xl'
+
+          <h2
+            className={`mt-2.5 font-bold tracking-tight text-white leading-snug drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] ${
+              compact
+                ? 'text-[clamp(0.9rem,1.25vw,1.2rem)]'
+                : 'text-[clamp(0.98rem,1.45vw,1.35rem)]'
             }`}
           >
-            {getInitials(member.name)}
-          </span>
-        )}
-      </div>
+            {member.name.trim() || 'Jury Member'}
+          </h2>
 
-      <h2
-        className={`mt-[clamp(8px,1.4dvh,16px)] font-bold tracking-tight text-white leading-snug ${
-          compact
-            ? 'text-[clamp(0.95rem,1.35vw,1.25rem)]'
-            : 'text-[clamp(1.05rem,1.65vw,1.5rem)]'
-        }`}
-      >
-        {member.name.trim() || 'Jury Member'}
-      </h2>
-
-      {member.role.trim() && (
-        <p
-          className={`mt-1 font-medium text-cyan-200/85 leading-snug ${
+          {member.role.trim() && (
+            <p
+              className={`mt-0.5 font-medium text-cyan-200/90 leading-snug drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] ${
+                compact
+                  ? 'text-[clamp(0.7rem,0.9vw,0.88rem)]'
+                  : 'text-[clamp(0.75rem,1vw,0.96rem)]'
+              }`}
+            >
+              {member.role}
+            </p>
+          )}
+        </>
+      ) : (
+        <div
+          className={`w-full rounded-2xl border border-cyan-300/35 bg-gradient-to-br from-[#081f3a]/90 via-[#041122]/90 to-[#0a2740]/90 backdrop-blur-md shadow-[0_14px_38px_rgba(0,0,0,0.68)] px-4 py-5 flex flex-col items-center justify-center text-center ${
             compact
-              ? 'text-[clamp(0.72rem,0.95vw,0.9rem)]'
-              : 'text-[clamp(0.8rem,1.1vw,1rem)]'
+              ? 'h-[clamp(130px,24dvh,230px)] max-w-[clamp(140px,13vw,220px)]'
+              : 'h-[clamp(175px,35dvh,355px)] max-w-[clamp(155px,16.5vw,260px)]'
           }`}
         >
-          {member.role}
-        </p>
+          <span className="inline-flex items-center gap-1 font-mono-tech text-[10px] uppercase tracking-[0.22em] text-amber-300/90">
+            <Award className="h-3 w-3" />
+            Jury
+          </span>
+          <div className="my-2.5 h-0.5 w-10 rounded-full bg-gradient-to-r from-cyan-400/70 to-emerald-400/70" />
+          <h2
+            className={`font-extrabold tracking-tight text-white leading-tight break-words ${
+              compact
+                ? 'text-[clamp(1rem,1.45vw,1.45rem)]'
+                : 'text-[clamp(1.15rem,1.85vw,1.8rem)]'
+            }`}
+          >
+            {member.name.trim() || 'Jury Member'}
+          </h2>
+          {member.role.trim() && (
+            <p
+              className={`mt-2.5 font-medium text-cyan-200/90 leading-snug ${
+                compact
+                  ? 'text-[clamp(0.7rem,0.9vw,0.88rem)]'
+                  : 'text-[clamp(0.75rem,1.02vw,0.96rem)]'
+              }`}
+            >
+              {member.role}
+            </p>
+          )}
+        </div>
       )}
     </article>
+  );
+};
+
+const SpeechSpotlightCard: React.FC<{ speech: SpeechSpotlight }> = ({
+  speech,
+}) => {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [speech.photoUrl]);
+
+  const showImg = Boolean(speech.photoUrl?.trim()) && !imgError;
+
+  if (!showImg) {
+    return (
+      <section
+        aria-label="Speaker Spotlight"
+        className="w-full max-w-4xl flex flex-col items-center text-center space-y-3 drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]"
+      >
+        {speech.badge?.trim() && (
+          <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/35 bg-[#041224]/70 px-4 py-1 font-mono-tech text-[clamp(10px,1.2dvh,12px)] uppercase tracking-[0.22em] text-amber-200 backdrop-blur-md">
+            <Mic className="h-3.5 w-3.5 text-amber-300" />
+            {speech.badge}
+          </div>
+        )}
+
+        <h1 className="text-[clamp(2.25rem,4.8vw,4.5rem)] font-extrabold tracking-tight text-white leading-tight">
+          {speech.name?.trim() || 'Speaker Name'}
+        </h1>
+
+        {speech.role?.trim() && (
+          <p className="text-[clamp(1.1rem,2vw,1.75rem)] font-semibold text-cyan-300 leading-snug">
+            {speech.role}
+          </p>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section
+      aria-label="Speaker Spotlight"
+      className="w-full max-w-5xl grid grid-cols-1 sm:grid-cols-12 gap-[clamp(20px,3.5vw,48px)] items-center"
+    >
+      <div className="sm:col-span-5 flex justify-center sm:justify-end">
+        <img
+          src={speech.photoUrl}
+          alt={speech.name || 'Speaker'}
+          onError={() => setImgError(true)}
+          className="block w-auto h-auto max-w-full max-h-[clamp(220px,42dvh,430px)] rounded-2xl border border-cyan-300/35 shadow-[0_22px_55px_rgba(0,0,0,0.75)] object-contain"
+        />
+      </div>
+
+      <div className="sm:col-span-7 text-center sm:text-left space-y-2.5 drop-shadow-[0_3px_14px_rgba(0,0,0,0.9)]">
+        {speech.badge?.trim() && (
+          <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/35 bg-[#041224]/70 px-3.5 py-1 font-mono-tech text-[clamp(10px,1.2dvh,12px)] uppercase tracking-[0.22em] text-amber-200 backdrop-blur-md">
+            <Mic className="h-3.5 w-3.5 text-amber-300" />
+            {speech.badge}
+          </div>
+        )}
+
+        <h1 className="text-[clamp(1.85rem,3.6vw,3.4rem)] font-extrabold tracking-tight text-white leading-tight">
+          {speech.name?.trim() || 'Speaker Name'}
+        </h1>
+
+        {speech.role?.trim() && (
+          <p className="text-[clamp(1.05rem,1.6vw,1.45rem)] font-semibold text-cyan-300 leading-snug">
+            {speech.role}
+          </p>
+        )}
+      </div>
+    </section>
   );
 };
 
@@ -396,7 +483,9 @@ export const StageDisplay: React.FC = () => {
       {/* ================================================================= */}
       {/* MODE 1: TIMER MODE (DEFAULT)                                      */}
       {/* ================================================================= */}
-      {state.layoutMode !== 'spotlight_qr' && state.layoutMode !== 'jury_showcase' && (
+      {state.layoutMode !== 'spotlight_qr' &&
+        state.layoutMode !== 'jury_showcase' &&
+        state.layoutMode !== 'speech_mode' && (
         <main className="relative z-20 flex-1 min-h-0 flex flex-col items-center justify-center px-4 py-1">
           {/* Scaled-Up Bold Centerpiece HackNorth Title & Santa-Hat Lockup */}
           <div className="flex flex-col items-center text-center">
@@ -547,23 +636,30 @@ export const StageDisplay: React.FC = () => {
       )}
 
       {/* ================================================================= */}
-      {/* MODE 4: JURY SHOWCASE MODE (TIMER COMPLETELY REMOVED)             */}
+      {/* MODE 4: JURY SHOWCASE MODE (HACKNORTH CORNER LOGO + JURY, NO TIMER) */}
       {/* ================================================================= */}
       {state.layoutMode === 'jury_showcase' && (
-        <main className="relative z-20 flex-1 min-h-0 mx-auto w-full max-w-7xl px-6 sm:px-12 py-1 flex flex-col items-center justify-center gap-[clamp(12px,2dvh,24px)]">
-          <div className="flex flex-col items-center text-center">
-            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/35 bg-cyan-400/12 px-4 py-1 font-mono-tech text-[clamp(10px,1.2dvh,12px)] uppercase tracking-[0.24em] text-cyan-200 backdrop-blur-md">
-              <Award className="h-3.5 w-3.5 text-amber-300" />
-              HackNorth • Jury Panel
+        <main className="relative z-20 flex-1 min-h-0 mx-auto w-full max-w-7xl px-6 sm:px-10 py-1 flex flex-col items-center justify-center gap-[clamp(12px,2dvh,24px)]">
+          <div className="w-full flex flex-wrap items-center justify-between gap-3">
+            <img
+              src="/logos/hacknorth.png"
+              alt="HackNorth"
+              className="w-[clamp(125px,13.5vw,210px)] max-h-[5.5dvh] h-auto object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.55)]"
+            />
+            <div className="flex flex-wrap items-center justify-end gap-2.5 text-right">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/35 bg-[#041224]/70 px-2.5 py-0.5 font-mono-tech text-[10px] uppercase tracking-[0.2em] text-cyan-200 backdrop-blur-md">
+                <Award className="h-3 w-3 text-amber-300" />
+                Jury
+              </span>
+              <h1 className="text-[clamp(1.05rem,1.75vw,1.6rem)] font-bold tracking-tight text-white/95 leading-none drop-shadow-[0_2px_12px_rgba(0,0,0,0.7)]">
+                {state.juryShowcase?.heading?.trim() || 'Judging Panel'}
+              </h1>
+              {state.juryShowcase?.message?.trim() && (
+                <p className="text-[clamp(0.75rem,1vw,0.95rem)] text-slate-300/85 leading-snug drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
+                  • {state.juryShowcase.message}
+                </p>
+              )}
             </div>
-            <h1 className="mt-[clamp(6px,1dvh,12px)] text-[clamp(1.75rem,3.6vw,3.5rem)] font-extrabold tracking-tight text-white leading-tight drop-shadow-[0_4px_24px_rgba(0,0,0,0.45)]">
-              {state.juryShowcase?.heading?.trim() || 'Judging Panel'}
-            </h1>
-            {state.juryShowcase?.message?.trim() && (
-              <p className="mt-[clamp(4px,0.8dvh,10px)] max-w-3xl text-[clamp(0.95rem,1.4vw,1.3rem)] text-slate-200/90 leading-snug">
-                {state.juryShowcase.message}
-              </p>
-            )}
           </div>
 
           {(() => {
@@ -571,29 +667,54 @@ export const StageDisplay: React.FC = () => {
             const count = members.length;
             const gridClass =
               count <= 1
-                ? 'max-w-md grid-cols-1'
+                ? 'max-w-xs grid-cols-1'
                 : count === 2
-                  ? 'max-w-3xl grid-cols-1 sm:grid-cols-2'
+                  ? 'max-w-2xl grid-cols-2'
                   : count === 3
-                    ? 'max-w-5xl grid-cols-1 sm:grid-cols-3'
+                    ? 'max-w-4xl grid-cols-1 sm:grid-cols-3'
                     : count === 4
-                      ? 'max-w-6xl grid-cols-2 lg:grid-cols-4'
-                      : 'max-w-6xl grid-cols-2 sm:grid-cols-3 lg:grid-cols-4';
+                      ? 'max-w-5xl grid-cols-2 lg:grid-cols-4'
+                      : count === 5
+                        ? 'max-w-7xl grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
+                        : 'max-w-7xl grid-cols-2 sm:grid-cols-3 lg:grid-cols-4';
             return (
               <section
                 aria-label="Jury Members"
-                className={`w-full grid ${gridClass} gap-[clamp(12px,2vw,26px)] items-stretch justify-center`}
+                className={`w-full grid ${gridClass} gap-[clamp(12px,1.8vw,26px)] items-start justify-items-center`}
               >
                 {members.map((member) => (
                   <JuryCard
                     key={member.id}
                     member={member}
-                    compact={count >= 5}
+                    compact={count >= 6}
                   />
                 ))}
               </section>
             );
           })()}
+        </main>
+      )}
+
+      {/* ================================================================= */}
+      {/* MODE 5: SPEECH MODE (HACKNORTH LOGO + SINGLE JURY/SPEAKER, NO TIMER) */}
+      {/* ================================================================= */}
+      {state.layoutMode === 'speech_mode' && (
+        <main className="relative z-20 flex-1 min-h-0 mx-auto w-full max-w-6xl px-6 sm:px-12 py-1 flex flex-col items-center justify-center gap-[clamp(12px,2dvh,24px)]">
+          <div className="flex flex-col items-center text-center">
+            <img
+              src="/logos/hacknorth.png"
+              alt="HackNorth"
+              className="w-[clamp(220px,30vw,420px)] max-h-[9.5dvh] h-auto object-contain drop-shadow-[0_10px_28px_rgba(0,0,0,0.5)]"
+            />
+            <p className="mt-[clamp(2px,0.5dvh,6px)] font-editorial italic text-[clamp(1.25rem,2.4vw,2.4rem)] leading-none tracking-wide text-[#FB7185] drop-shadow-[0_2px_14px_rgba(251,113,133,0.35)]">
+              {state.text.subtitle}
+              <span className="inline-block ml-1 font-mono-tech not-italic font-bold text-[#FB7185] animate-cursor-blink">
+                _
+              </span>
+            </p>
+          </div>
+
+          <SpeechSpotlightCard speech={state.speechSpotlight} />
         </main>
       )}
 

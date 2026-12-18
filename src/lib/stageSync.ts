@@ -60,10 +60,24 @@ export function loadStageState(): StageState {
           typeof parsed.juryShowcase?.message === 'string'
             ? parsed.juryShowcase.message
             : DEFAULT_STAGE_STATE.juryShowcase.message,
-        members: Array.isArray(parsed.juryShowcase?.members)
-          ? parsed.juryShowcase.members
-          : DEFAULT_STAGE_STATE.juryShowcase.members,
+        members:
+          Array.isArray(parsed.juryShowcase?.members) &&
+          !(
+            parsed.juryShowcase.members.length === 3 &&
+            parsed.juryShowcase.members[0]?.id === 'jury-1' &&
+            parsed.juryShowcase.members[0]?.name === 'Jury Member 1'
+          )
+            ? parsed.juryShowcase.members
+            : DEFAULT_STAGE_STATE.juryShowcase.members,
       },
+      speechSpotlight:
+        parsed.speechSpotlight &&
+        parsed.speechSpotlight.name !== 'Speaker / Jury Name'
+          ? {
+              ...DEFAULT_STAGE_STATE.speechSpotlight,
+              ...parsed.speechSpotlight,
+            }
+          : DEFAULT_STAGE_STATE.speechSpotlight,
       showHeaderLogos:
         typeof parsed.showHeaderLogos === 'boolean'
           ? parsed.showHeaderLogos
